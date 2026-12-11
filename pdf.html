@@ -18,6 +18,7 @@ button:disabled{opacity:.35}
 <h2>Sticker PDF (A4)</h2>
 <label><b>Select all 3 images at once</b><input type="file" id="all" accept="image/*" multiple></label>
 <div id="slots"></div>
+<p>File name: <b>ER&amp;I <input type="number" id="num" min="1" style="display:inline;width:80px;font-size:16px"></b></p>
 <button id="go" disabled>Download PDF</button>
 <p><small>Print at 100% / Actual size. Images stay on your device.</small></p>
 <script>
@@ -29,6 +30,11 @@ const SLOTS = [
 ];
 const pics = [null,null,null];
 const go = document.getElementById('go');
+const num = document.getElementById('num');
+const save = v => { try { localStorage.setItem('eriNext', v); } catch(e){} };
+num.value = 47;
+try { num.value = localStorage.getItem('eriNext') || 47; } catch(e){}
+num.onchange = ()=> save(num.value);
 
 const labels = SLOTS.map((s,i)=>{
   const l = document.createElement('label');
@@ -111,8 +117,10 @@ function makePDF(){
 go.onclick = ()=>{
   const a = document.createElement('a');
   a.href = URL.createObjectURL(makePDF());
-  a.download = 'stickers.pdf';
+  const n = parseInt(num.value,10) || 47;
+  a.download = `ER&I ${n}.pdf`;
   document.body.append(a); a.click(); a.remove();
+  num.value = n+1; save(n+1);
 };
 </script>
 </body>
