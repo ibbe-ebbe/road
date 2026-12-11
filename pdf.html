@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sticker PDF</title>
+<style>
+body{font-family:system-ui,sans-serif;max-width:420px;margin:auto;padding:16px;background:#f4f4f5;color:#111}
+label{display:block;background:#fff;border:2px dashed #bbb;border-radius:10px;padding:12px;margin:10px 0}
+label.ok{border-color:#16a34a;border-style:solid}
+input{display:block;margin-top:8px;max-width:100%}
+img{max-width:100%;margin-top:8px}
+button{width:100%;padding:14px;font-size:17px;border:0;border-radius:10px;background:#111;color:#fff}
+button:disabled{opacity:.35}
+</style>
+</head>
+<body>
+<h2>Sticker PDF (A4)</h2>
+<label><b>Select all 3 images at once</b><input type="file" id="all" accept="image/*" multiple></label>
+<div id="slots"></div>
+<button id="go" disabled>Download PDF</button>
+<p><small>Print at 100% / Actual size. Images stay on your device.</small></p>
+<script>
+// Positions in points on A4, measured from the sample PDF (top-left origin)
+const SLOTS = [
+  {name:'1. Annual fee (QR)', x:176.71, y:134.26, w:234.76, h:145.08},
+  {name:'2. Insurance',       x:179.34, y:314.87, w:234.56, h:116.43},
+  {name:'3. Roadworthiness',  x:208.04, y:464.56, w:172.82, h:96.01}
+];
+const pics = [null,null,null];
+const go = document.getElementById('go');
+
+const labels = SLOTS.map((s,i)=>{
+  const l = document.createElement('label');
+  l.innerHTML = `<b>${s.name}</b><input type="file" accept="image/*"><img hidden>`;
+  l.querySelector('input').onchange = async e => {
+    if (e.target.files[0]) set(i, await load(e.target.files[0]));
+  };
+  document.getElementById('slots').append(l);
+  return l;
+});
+
+function load(file){
+  return new Promise((ok,fail)=>{
+    const img = new Image();
+    img.onload = ()=>{
+      const c = document.createElement('canvas');
+      c.width = img.naturalWidth; c.height = img.naturalHeight;
+      const g = c.getContext('2d');
+      g.fillStyle = '#fff'; g.fillRect(0,0,c.width,c.height);
+      g.drawImage(img,0,0);
+      URL.revokeObjectURL(img.src);
+      ok({w:c.width, h:c.height, url:c.toDataURL('image/jpeg',0.95)});
+    };
+    img.onerror = ()=>{ alert('Cannot read ' + file.name); fail(); };
+    img.src = URL.createObjectURL(file);
+  });
+}
+
+function set(i,p){
+  pics[i] = p;
+  const im = labels[i].querySelector('img');
+  im.src = p.url; im.hidden = false;
+  labels[i].className = 'ok';
+  go.disabled = pics.includes(null);
+}
+
+// Auto-sort by shape: squarest = annual fee, widest = insurance
+document.getElementById('all').onchange = async e => {
+  if (e.target.files.length !== 3) return alert('Select exactly 3 images');
+  const p = await Promise.all([...e.target.files].map(load));
+  p.sort((a,b)=>a.w/a.h - b.w/b.h);
+  set(0,p[0]); set(2,p[1]); set(1,p[2]);
+};
+
+function makePDF(){
+  const parts = [], offs = [];
+  let len = 0;
+  const add = s => {
+    const b = typeof s === 'string' ? Uint8Array.from(s, c=>c.charCodeAt(0)) : s;
+    parts.push(b); len += b.length;
+  };
+  const obj = (n,dict,stream) => {
+    offs[n] = len;
+    add(`${n} 0 obj\n${dict}\n`);
+    if (stream !== undefined){ add('stream\n'); add(stream); add('\nendstream\n'); }
+    add('endobj\n');
+  };
+  let draw = '';
+  SLOTS.forEach((s,i)=>{
+    const p = pics[i], k = Math.min(s.w/p.w, s.h/p.h), w = p.w*k, h = p.h*k;
+    const x = s.x + (s.w-w)/2, y = 841.89 - (s.y + (s.h-h)/2) - h;
+    draw += `q ${w.toFixed(2)} 0 0 ${h.toFixed(2)} ${x.toFixed(2)} ${y.toFixed(2)} cm /I${i} Do Q\n`;
+  });
+  add('%PDF-1.4\n');
+  obj(1,'<</Type/Catalog/Pages 2 0 R>>');
+  obj(2,'<</Type/Pages/Kids[3 0 R]/Count 1>>');
+  obj(3,'<</Type/Page/Parent 2 0 R/MediaBox[0 0 595.28 841.89]/Contents 4 0 R/Resources<</XObject<</I0 5 0 R/I1 6 0 R/I2 7 0 R>>>>>>');
+  obj(4,`<</Length ${draw.length}>>`,draw);
+  pics.forEach((p,i)=>{
+    const d = atob(p.url.split(',')[1]);
+    obj(5+i,`<</Type/XObject/Subtype/Image/Width ${p.w}/Height ${p.h}/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode/Length ${d.length}>>`,d);
+  });
+  const xref = len;
+  add('xref\n0 8\n0000000000 65535 f \n');
+  for (let n=1;n<8;n++) add(String(offs[n]).padStart(10,'0') + ' 00000 n \n');
+  add(`trailer\n<</Size 8/Root 1 0 R>>\nstartxref\n${xref}\n%%EOF`);
+  return new Blob(parts,{type:'application/pdf'});
+}
+
+go.onclick = ()=>{
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(makePDF());
+  a.download = 'stickers.pdf';
+  document.body.append(a); a.click(); a.remove();
+};
+</script>
+</body>
+</html>
