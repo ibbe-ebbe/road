@@ -18,7 +18,7 @@ img{max-width:100%;margin-top:8px}
 <label>Photo of registration<input type="file" id="file" accept="image/*"></label>
 <img id="preview" alt="">
 <p id="status">The image is read on your device and is not uploaded.</p>
-<label>Vehicle Registration No<input id="reg" placeholder="AA0A-P1234"></label>
+<label>Vehicle Registration No<input id="reg" placeholder="BA0N-P1953"></label>
 <label>Owner ID / Passport / Business Reg No<input id="id"></label>
 <label>Email<input id="email" type="email"></label>
 <label>Contact No<input id="phone" type="tel"></label>
@@ -36,28 +36,68 @@ const $ = i => document.getElementById(i);
 const store = {get:k=>{try{return localStorage.getItem(k)||''}catch(e){return ''}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}}};
 ['email','phone'].forEach(k=>{$(k).value=store.get(k)||{email:'i@eehaab.com',phone:'9735659'}[k];$(k).oninput=()=>store.set(k,$(k).value)});
 
+function parse(text){
+  const t = text.toUpperCase();
+  const num = x => x.replace(/O/g,'0').replace(/I/g,'1');
+  const out = {reg:'', id:'', zoneGuessed:false};
+  const id = t.match(/\bA ?\d{6}\b/);
+  if (id) out.id = id[0].replace(' ','');
+  // registry number, e.g. A0N1953 or B1B7954
+  const m = t.match(/(?<![A-Z0-9])([A-Z])([0-9OI])([A-Z]) ?(\d{4})(?![A-Z0-9])/);
+  if (!m) return out;
+  const [, c1, c2, series, digits] = m;
+  const cat = c1 + num(c2);
+  const catRe = c1 + '(?:' + cat[1] + (cat[1]==='0' ? '|O' : cat[1]==='1' ? '|I' : '') + ')';
+  // family letter from the plate (P1953), else P
+  const fam = (t.match(new RegExp('(?<![A-Z0-9])([A-Z])' + digits + '(?!\\d)')) || [,'P'])[1];
+  // zone from the plate (B A0 N), else the Traffic Zone row
+  const z = t.match(new RegExp('(?<![A-Z])([A-Z]) ?' + catRe + ' ?' + series + '(?![A-Z0-9])'))
+    || t.match(/TRAFFIC ?ZONE[^\n]*\n\s*[^\n]*?(?<![A-Z0-9])([A-Z])(?![A-Z0-9])/)
+    || t.match(/(?:^|\n)\W*([A-Z]) +TRA\w*ZONE/);
+  out.zoneGuessed = !z;
+  out.reg = (z ? z[1] : 'B') + cat + series + '-' + fam + digits;
+  return out;
+}
+
+async function readImage(file){
+  const bmp = await createImageBitmap(file);
+  const k = Math.min(3, 2400 / bmp.width);
+  const c = document.createElement('canvas');
+  c.width = bmp.width * k; c.height = bmp.height * k;
+  c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+  const w = await Tesseract.createWorker('eng');
+  let text = '';
+  // 11 = sparse text (plate boxes), 3 = normal page
+  for (const psm of ['11','3']) {
+    await w.setParameters({tessedit_pageseg_mode: psm});
+    text += (await w.recognize(c)).data.text + '\n';
+  }
+  await w.terminate();
+  return text;
+}
+
 $('file').onchange = async e => {
   const f = e.target.files[0]; if (!f) return;
   $('preview').src = URL.createObjectURL(f);
   $('reg').value = $('id').value = '';
   $('status').textContent = 'Reading image...';
   try {
-    const {data} = await Tesseract.recognize(f, 'eng');
-    const t = data.text.toUpperCase();
-    $('raw').textContent = data.text;
-    const reg = t.match(/\b[A-Z]{1,2}\d[A-Z] ?[-–—] ?[A-Z]{1,2}\d{1,4}\b/);
-    const id = t.match(/\bA\d{6}\b/);
-    if (reg) $('reg').value = reg[0].replace(/ /g,'').replace(/[–—]/,'-');
-    if (id) $('id').value = id[0];
-    $('status').textContent = reg ? 'Check the values below before searching.' : 'Registration number not found. Type it in, or try a clearer photo.';
+    const text = await readImage(f);
+    $('raw').textContent = text;
+    const r = parse(text);
+    $('reg').value = r.reg;
+    $('id').value = r.id;
+    $('status').textContent = !r.reg ? 'Registration number not found. Type it in, or try a clearer photo.'
+      : r.zoneGuessed ? 'Zone letter not read, B assumed. Check it before searching.'
+      : 'Check the values below before searching.';
   } catch (err) {
     $('status').textContent = 'Could not read the image. Type the values in.';
   }
 };
 
 function fill(){
-  const p = new URLSearchParams(location.hash.slice(1));
-  if (!p.get('reg')) { alert('No data. Open this site from the lookup page.'); return; }
+  const p = new URLSearchParams(location.hash.slice(1) || prompt('Paste the copied data') || '');
+  if (!p.get('reg')) { alert('No data. Tap Open payment site on the lookup page first.'); return; }
   const els = [...document.querySelectorAll('input')].filter(i=>!['hidden','checkbox','radio','submit','file'].includes(i.type) && i.offsetParent);
   const rules = [['id',/owner|passport/i],['email',/e-?mail/i],['phone',/contact|phone|mobile/i],['reg',/vehicle|regist/i]];
   const used = new Set();
@@ -69,10 +109,18 @@ function fill(){
     el.value = p.get(k)||'';
     el.dispatchEvent(new Event('input',{bubbles:true}));
     el.dispatchEvent(new Event('change',{bubbles:true}));
+    el.dispatchEvent(new Event('blur'));
   });
 }
 $('bm').value = 'javascript:(' + encodeURIComponent(fill.toString()) + ')()';
 $('copy').onclick = ()=>{navigator.clipboard.writeText($('bm').value).then(()=>$('copy').textContent='Copied')};
+
+['reg','id','email','phone'].forEach(k=>{
+  const b = document.createElement('button');
+  b.textContent = 'Copy'; b.style.marginTop = '4px';
+  b.onclick = e => { e.preventDefault(); navigator.clipboard.writeText($(k).value).then(()=>{b.textContent='Copied';setTimeout(()=>b.textContent='Copy',1500)}); };
+  $(k).parentNode.after(b);
+});
 
 $('go').onclick = ()=>{
   if (!$('reg').value.trim()) { $('status').textContent='Enter the registration number first.'; return; }
@@ -80,7 +128,9 @@ $('go').onclick = ()=>{
   ['reg','id','email','phone'].forEach(k=>p.set(k,$(k).value.trim()));
   // Data goes after #, so it is not sent to the server
   const q = p.toString().replace(/\+/g,'%20');
-  location.href = 'https://pay.transport.gov.mv/?paymentType=vehicle#' + q;
+  const go = () => location.href = 'https://pay.transport.gov.mv/?paymentType=vehicle#' + q;
+  // copy as backup in case the site drops the data after #
+  navigator.clipboard.writeText(q).then(go, go);
 };
 </script>
 </body>
