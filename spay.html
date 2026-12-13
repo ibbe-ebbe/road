@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Vehicle Fee Lookup</title>
+<style>
+body{font-family:system-ui,sans-serif;max-width:480px;margin:auto;padding:16px}
+label{display:block;margin-top:12px;font-size:14px}
+input,button,textarea{width:100%;box-sizing:border-box;padding:12px;font-size:16px;margin-top:4px}
+button{margin-top:16px}
+#status{color:#555;font-size:14px}
+img{max-width:100%;margin-top:8px}
+</style>
+</head>
+<body>
+<h2>Vehicle Fee Lookup</h2>
+<label>Photo of registration<input type="file" id="file" accept="image/*"></label>
+<img id="preview" alt="">
+<p id="status">The image is read on your device and is not uploaded.</p>
+<label>Vehicle Registration No<input id="reg" placeholder="AA0A-P1234"></label>
+<label>Owner ID / Passport / Business Reg No<input id="id"></label>
+<label>Email<input id="email" type="email"></label>
+<label>Contact No<input id="phone" type="tel"></label>
+<button id="go">Open payment site</button>
+<details>
+<summary>Set up autofill (once)</summary>
+<p>Copy this, save any bookmark, then edit it and paste this as its address. Name it "fill". On the payment site, type "fill" in the address bar and tap the bookmark.</p>
+<textarea id="bm" rows="4" readonly></textarea>
+<button id="copy">Copy</button>
+</details>
+<details><summary>Text read from image</summary><pre id="raw" style="white-space:pre-wrap"></pre></details>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+<script>
+const $ = i => document.getElementById(i);
+const store = {get:k=>{try{return localStorage.getItem(k)||''}catch(e){return ''}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}}};
+['email','phone'].forEach(k=>{$(k).value=store.get(k)||{email:'i@eehaab.com',phone:'9735659'}[k];$(k).oninput=()=>store.set(k,$(k).value)});
+
+$('file').onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  $('preview').src = URL.createObjectURL(f);
+  $('reg').value = $('id').value = '';
+  $('status').textContent = 'Reading image...';
+  try {
+    const {data} = await Tesseract.recognize(f, 'eng');
+    const t = data.text.toUpperCase();
+    $('raw').textContent = data.text;
+    const reg = t.match(/\b[A-Z]{1,2}\d[A-Z] ?[-–—] ?[A-Z]{1,2}\d{1,4}\b/);
+    const id = t.match(/\bA\d{6}\b/);
+    if (reg) $('reg').value = reg[0].replace(/ /g,'').replace(/[–—]/,'-');
+    if (id) $('id').value = id[0];
+    $('status').textContent = reg ? 'Check the values below before searching.' : 'Registration number not found. Type it in, or try a clearer photo.';
+  } catch (err) {
+    $('status').textContent = 'Could not read the image. Type the values in.';
+  }
+};
+
+function fill(){
+  const p = new URLSearchParams(location.hash.slice(1));
+  if (!p.get('reg')) { alert('No data. Open this site from the lookup page.'); return; }
+  const els = [...document.querySelectorAll('input')].filter(i=>!['hidden','checkbox','radio','submit','file'].includes(i.type) && i.offsetParent);
+  const rules = [['id',/owner|passport/i],['email',/e-?mail/i],['phone',/contact|phone|mobile/i],['reg',/vehicle|regist/i]];
+  const used = new Set();
+  rules.forEach(([k,re],n)=>{
+    let el = els.find(i=>!used.has(i) && re.test([i.name,i.id,i.placeholder,i.labels&&i.labels[0]&&i.labels[0].textContent,i.previousElementSibling&&i.previousElementSibling.textContent].join(' ')));
+    if (!el) el = els[{reg:0,id:1,email:2,phone:3}[k]];
+    if (!el || used.has(el)) return;
+    used.add(el);
+    el.value = p.get(k)||'';
+    el.dispatchEvent(new Event('input',{bubbles:true}));
+    el.dispatchEvent(new Event('change',{bubbles:true}));
+  });
+}
+$('bm').value = 'javascript:(' + encodeURIComponent(fill.toString()) + ')()';
+$('copy').onclick = ()=>{navigator.clipboard.writeText($('bm').value).then(()=>$('copy').textContent='Copied')};
+
+$('go').onclick = ()=>{
+  if (!$('reg').value.trim()) { $('status').textContent='Enter the registration number first.'; return; }
+  const p = new URLSearchParams();
+  ['reg','id','email','phone'].forEach(k=>p.set(k,$(k).value.trim()));
+  // Data goes after #, so it is not sent to the server
+  const q = p.toString().replace(/\+/g,'%20');
+  location.href = 'https://pay.transport.gov.mv/?paymentType=vehicle#' + q;
+};
+</script>
+</body>
+</html>
