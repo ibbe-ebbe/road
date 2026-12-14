@@ -20,6 +20,7 @@ button:disabled{opacity:.35}
 <div id="slots"></div>
 <p>File name: <b>ER&amp;I <input type="number" id="num" min="1" style="display:inline;width:80px;font-size:16px"></b></p>
 <button id="go" disabled>Download PDF</button>
+<button id="share" disabled style="margin-top:10px;background:#229ED9">Share to Telegram</button>
 <p><small>Print at 100% / Actual size. Images stay on your device.</small></p>
 <script>
 // Positions in points on A4, measured from the sample PDF (top-left origin)
@@ -30,6 +31,7 @@ const SLOTS = [
 ];
 const pics = [null,null,null];
 const go = document.getElementById('go');
+const share = document.getElementById('share');
 const num = document.getElementById('num');
 const save = v => { try { localStorage.setItem('eriNext', v); } catch(e){} };
 num.value = 47;
@@ -68,7 +70,7 @@ function set(i,p){
   const im = labels[i].querySelector('img');
   im.src = p.url; im.hidden = false;
   labels[i].className = 'ok';
-  go.disabled = !pics.some(Boolean);
+  go.disabled = share.disabled = !pics.some(Boolean);
 }
 
 function clearSlot(i){
@@ -77,7 +79,7 @@ function clearSlot(i){
   im.removeAttribute('src'); im.hidden = true;
   labels[i].querySelector('input').value = '';
   labels[i].className = '';
-  go.disabled = !pics.some(Boolean);
+  go.disabled = share.disabled = !pics.some(Boolean);
 }
 
 // 3 images: squarest = annual fee, widest = insurance
@@ -146,6 +148,20 @@ go.onclick = ()=>{
   a.download = `ER&I ${n}.pdf`;
   document.body.append(a); a.click(); a.remove();
   num.value = n+1; save(n+1);
+};
+
+// Opens the phone's share menu with the PDF attached; pick Telegram there
+share.onclick = async ()=>{
+  const n = parseInt(num.value,10) || 47;
+  const file = new File([makePDF()], `ER&I ${n}.pdf`, {type:'application/pdf'});
+  if (!navigator.canShare || !navigator.canShare({files:[file]}))
+    return alert('This browser cannot share files. Tap Download PDF, then send it in Telegram.');
+  try {
+    await navigator.share({files:[file]});
+    num.value = n+1; save(n+1);
+  } catch(e){
+    if (e.name !== 'AbortError') alert('Share failed. Tap Download PDF instead.');
+  }
 };
 </script>
 </body>
