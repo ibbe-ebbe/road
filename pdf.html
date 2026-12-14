@@ -16,7 +16,7 @@ button:disabled{opacity:.35}
 </head>
 <body>
 <h2>Sticker PDF (A4)</h2>
-<label><b>Select all 3 images at once</b><input type="file" id="all" accept="image/*" multiple></label>
+<label><b>Select 1 to 3 images</b><input type="file" id="all" accept="image/*" multiple></label>
 <div id="slots"></div>
 <p>File name: <b>ER&amp;I <input type="number" id="num" min="1" style="display:inline;width:80px;font-size:16px"></b></p>
 <button id="go" disabled>Download PDF</button>
@@ -68,15 +68,36 @@ function set(i,p){
   const im = labels[i].querySelector('img');
   im.src = p.url; im.hidden = false;
   labels[i].className = 'ok';
-  go.disabled = pics.includes(null);
+  go.disabled = !pics.some(Boolean);
 }
 
-// Auto-sort by shape: squarest = annual fee, widest = insurance
+function clearSlot(i){
+  pics[i] = null;
+  const im = labels[i].querySelector('img');
+  im.removeAttribute('src'); im.hidden = true;
+  labels[i].querySelector('input').value = '';
+  labels[i].className = '';
+  go.disabled = !pics.some(Boolean);
+}
+
+// 3 images: squarest = annual fee, widest = insurance
+// 1 or 2 images: each goes to the free slot with the closest shape
 document.getElementById('all').onchange = async e => {
-  if (e.target.files.length !== 3) return alert('Select exactly 3 images');
-  const p = await Promise.all([...e.target.files].map(load));
-  p.sort((a,b)=>a.w/a.h - b.w/b.h);
-  set(0,p[0]); set(2,p[1]); set(1,p[2]);
+  const files = [...e.target.files];
+  if (!files.length) return;
+  if (files.length > 3) return alert('Select 1 to 3 images');
+  const p = await Promise.all(files.map(load));
+  SLOTS.forEach((s,i)=>clearSlot(i));
+  if (p.length === 3){
+    p.sort((a,b)=>a.w/a.h - b.w/b.h);
+    set(0,p[0]); set(2,p[1]); set(1,p[2]);
+    return;
+  }
+  p.forEach(pic=>{
+    const off = i => Math.abs(Math.log((pic.w/pic.h) / (SLOTS[i].w/SLOTS[i].h)));
+    const free = [0,1,2].filter(i=>!pics[i]).sort((a,b)=>off(a)-off(b));
+    set(free[0], pic);
+  });
 };
 
 function makePDF(){
@@ -93,7 +114,9 @@ function makePDF(){
     add('endobj\n');
   };
   let draw = '';
-  SLOTS.forEach((s,i)=>{
+  const used = [0,1,2].filter(i=>pics[i]);
+  used.forEach(i=>{
+    const s = SLOTS[i];
     const p = pics[i], k = Math.min(s.w/p.w, s.h/p.h), w = p.w*k, h = p.h*k;
     const x = s.x + (s.w-w)/2, y = 841.89 - (s.y + (s.h-h)/2) - h;
     draw += `q ${w.toFixed(2)} 0 0 ${h.toFixed(2)} ${x.toFixed(2)} ${y.toFixed(2)} cm /I${i} Do Q\n`;
@@ -101,16 +124,18 @@ function makePDF(){
   add('%PDF-1.4\n');
   obj(1,'<</Type/Catalog/Pages 2 0 R>>');
   obj(2,'<</Type/Pages/Kids[3 0 R]/Count 1>>');
-  obj(3,'<</Type/Page/Parent 2 0 R/MediaBox[0 0 595.28 841.89]/Contents 4 0 R/Resources<</XObject<</I0 5 0 R/I1 6 0 R/I2 7 0 R>>>>>>');
+  obj(3,`<</Type/Page/Parent 2 0 R/MediaBox[0 0 595.28 841.89]/Contents 4 0 R/Resources<</XObject<<${used.map((i,k)=>`/I${i} ${5+k} 0 R`).join('')}>>>>>>`);
   obj(4,`<</Length ${draw.length}>>`,draw);
-  pics.forEach((p,i)=>{
+  used.forEach((i,k)=>{
+    const p = pics[i];
     const d = atob(p.url.split(',')[1]);
-    obj(5+i,`<</Type/XObject/Subtype/Image/Width ${p.w}/Height ${p.h}/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode/Length ${d.length}>>`,d);
+    obj(5+k,`<</Type/XObject/Subtype/Image/Width ${p.w}/Height ${p.h}/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode/Length ${d.length}>>`,d);
   });
   const xref = len;
-  add('xref\n0 8\n0000000000 65535 f \n');
-  for (let n=1;n<8;n++) add(String(offs[n]).padStart(10,'0') + ' 00000 n \n');
-  add(`trailer\n<</Size 8/Root 1 0 R>>\nstartxref\n${xref}\n%%EOF`);
+  const size = 5 + used.length;
+  add(`xref\n0 ${size}\n0000000000 65535 f \n`);
+  for (let n=1;n<size;n++) add(String(offs[n]).padStart(10,'0') + ' 00000 n \n');
+  add(`trailer\n<</Size ${size}/Root 1 0 R>>\nstartxref\n${xref}\n%%EOF`);
   return new Blob(parts,{type:'application/pdf'});
 }
 
