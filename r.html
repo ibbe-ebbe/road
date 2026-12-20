@@ -94,9 +94,10 @@
     <div class="field"><label for="f_chassis"><span>Chassis Number</span><span class="tag" id="tag_chassis"></span></label><div class="row"><input id="f_chassis" spellcheck="false" autocomplete="off" autocapitalize="characters"><button data-copy="f_chassis">Copy</button></div></div>
     <div class="field"><label for="f_engine"><span>Engine Number / Motor Serial No</span><span class="tag" id="tag_engine"></span></label><div class="row"><input id="f_engine" spellcheck="false" autocomplete="off" autocapitalize="characters"><button data-copy="f_engine">Copy</button></div></div>
     <div class="field"><label for="f_capacity"><span>Engine/Motor Capacity</span><span class="tag" id="tag_capacity"></span></label><div class="row"><input id="f_capacity" spellcheck="false" autocomplete="off" autocapitalize="characters" inputmode="decimal"><button data-copy="f_capacity">Copy</button></div></div>
+    <div class="field"><label for="f_registry"><span>Registry Number</span><span class="tag" id="tag_registry"></span></label><div class="row"><input id="f_registry" spellcheck="false" autocomplete="off" autocapitalize="characters"><button data-copy="f_registry">Copy</button></div></div>
   </div>
   <div class="btns"><button class="primary" id="copyAll">Copy all</button></div>
-  <div class="note">Model, Chassis and Engine fill the sticker automatically, and it updates as you edit them. Capacity is only shown here, so the fee (125.00) stays as you set it. "check" means compare with the image.</div>
+  <div class="note">Model, Chassis, Engine, Capacity and Registry Number fill the sticker automatically and update as you edit them. Capacity goes on the sticker rounded to 2 decimals (124.900 becomes 125.00). "check" means compare with the image.</div>
   <details id="chipCard" style="display:none"><summary>Detected text (tap a piece to put it in the field you last selected)</summary><div id="chips"></div></details>
 </details>
 </div>
@@ -306,7 +307,7 @@ function parseRegistry(words) {
   const all = segs.map(s => s.text).join('\n');
   const style = /vehicle\s*registry|ministry|electronically|economic/i.test(all) ? 'new' : 'old';
   const order = style === 'new' ? [findBelow, findLeft] : [findLeft, findBelow];
-  const out = { model: '', chassis: '', engine: '', capacity: '', alt: {}, style, segments: segs };
+  const out = { model: '', chassis: '', engine: '', capacity: '', registry: '', regVotes: {}, alt: {}, style, segments: segs };
   for (const key of ['model', 'chassis', 'engine', 'capacity']) {
     const labels = segs.filter(s => labelKey(s) === key);
     for (const finder of order) {
@@ -346,22 +347,31 @@ function parseRegistry(words) {
   if (!out.capacity) {
     for (const s of segs) { const m = s.text.replace(/O/g, '0').match(/\b\d{2,4}\.\d{3}\b/); if (m) { out.capacity = m[0]; break; } }
   }
+  // registry number (e.g. A0A5542) appears several times on the page: take the most common reading
+  const cnt = {};
+  segs.forEach(s => s.text.split(/\s+/).forEach(t => {
+    const c = t.toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (/^A[0O][A-Z][0-9OIS]{4}$/.test(c)) { const v = 'A0' + c[2] + c.slice(3).replace(/O/g, '0').replace(/I/g, '1').replace(/S/g, '5'); cnt[v] = (cnt[v] || 0) + 1; }
+  }));
+  out.regVotes = cnt;
+  out.registry = Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a])[0] || '';
   return out;
 }
 function fieldTag(key, v) {
   if (!v) return '';
   if (key === 'chassis') return (/^[A-HJ-NPR-Z0-9]{17}$/.test(v) || /^[A-Z0-9]{3,9}-\d{5,8}$/.test(v)) ? 'ok' : 'chk';
   if (key === 'capacity') return /^\d{2,4}(\.\d{1,3})?$/.test(v) ? 'ok' : 'chk';
+  if (key === 'registry') return /^A0[A-Z]\d{4}$/.test(v) ? 'ok' : 'chk';
   if (key === 'engine') return /^[A-Z0-9]{3,9}-\d{5,8}$/.test(v) ? 'ok' : 'chk';
   return v.replace(/[^A-Z0-9]/g, '').length >= 5 ? 'ok' : 'chk';
 }
 // PARSER-END
 // ---------- UI ----------
 const $ = id => document.getElementById(id);
-const KEYS = ['model', 'chassis', 'engine', 'capacity'];
-const STICKER = { model: 't_d1', chassis: 't_d2', engine: 't_d3' };
+const KEYS = ['model', 'chassis', 'engine', 'capacity', 'registry'];
+const STICKER = { model: 't_d1', chassis: 't_d2', engine: 't_d3', capacity: 't_d4', registry: 't_H' };
 function applyToSticker() {
-  for (const k in STICKER) { const v = $('f_' + k).value.trim(); const t = document.getElementById(STICKER[k]); if (v && t) t.textContent = v; }
+  for (const k in STICKER) { let v = $('f_' + k).value.trim(); if (k === 'capacity' && /^\d+(\.\d+)?$/.test(v)) v = Math.round(parseFloat(v)).toFixed(2); const t = document.getElementById(STICKER[k]); if (v && t) t.textContent = v; }
 }
 let img = null, rot = 0, busy = false, worker = null, lastKey = 'model';
 
@@ -371,10 +381,13 @@ KEYS.forEach(k => {
   el.addEventListener('input', () => { const p = el.selectionStart; el.value = el.value.toUpperCase(); try { el.setSelectionRange(p, p); } catch (e) {} setTag(k, ''); applyToSticker(); });
 });
 function setTag(k, t, alt) { const el = $('tag_' + k); el.className = 'tag ' + (t || ''); el.textContent = t === 'ok' ? 'auto' : t === 'chk' ? 'check' + (alt ? ' (also read: ' + alt + ')' : '') : ''; }
+function regSure(r) { return (r.regVotes[r.registry] || 0) >= 2; }
 function tailsMatch(r) { return !(r.chassis && r.engine) || r.chassis.slice(-5) === r.engine.slice(-5); }
 function mergeReads(a, b) {
   const o = Object.assign({}, a); o.alt = Object.assign({}, a.alt || {});
-  for (const k of KEYS) { if (!a[k]) o[k] = b[k]; else if (b[k] && b[k] !== a[k]) o.alt[k] = b[k]; }
+  for (const k of KEYS) { if (!a[k]) o[k] = b[k]; else if (b[k] && b[k] !== a[k] && k !== 'registry') o.alt[k] = b[k]; }
+  const v = Object.assign({}, a.regVotes); for (const x in b.regVotes) v[x] = (v[x] || 0) + b.regVotes[x];
+  o.regVotes = v; o.registry = Object.keys(v).sort((p, q) => v[q] - v[p])[0] || '';
   if (!o.alt) o.alt = {}; return o;
 }
 function setStatus(text, p) {
@@ -401,7 +414,7 @@ document.querySelectorAll('[data-copy]').forEach(b => b.addEventListener('click'
   const v = $(b.dataset.copy).value.trim(); if (!v) return; flash(b, await copyText(v));
 }));
 $('copyAll').addEventListener('click', async e => {
-  const t = 'Model Number: ' + $('f_model').value.trim() + '\nChassis Number: ' + $('f_chassis').value.trim() + '\nEngine Number: ' + $('f_engine').value.trim() + '\nEngine/Motor Capacity: ' + $('f_capacity').value.trim();
+  const t = 'Model Number: ' + $('f_model').value.trim() + '\nChassis Number: ' + $('f_chassis').value.trim() + '\nEngine Number: ' + $('f_engine').value.trim() + '\nEngine/Motor Capacity: ' + $('f_capacity').value.trim() + '\nRegistry Number: ' + $('f_registry').value.trim();
   flash(e.target, await copyText(t));
 });
 
@@ -482,18 +495,18 @@ async function runOCR() {
       const { data } = await worker.recognize(render(tw, mode));
       const cur = parseRegistry(data.words || []);
       r = r ? mergeReads(r, cur) : cur;
-      if (KEYS.every(k => r[k] && fieldTag(k, r[k]) === 'ok' && !r.alt[k]) && tailsMatch(r)) break;
+      if (KEYS.every(k => r[k] && fieldTag(k, r[k]) === 'ok' && !r.alt[k]) && tailsMatch(r) && regSure(r)) break;
     }
     const bad = tailsMatch(r) ? [] : ['chassis', 'engine'];
     KEYS.forEach(k => {
       $('f_' + k).value = r[k];
-      const t = r.alt[k] || bad.includes(k) ? 'chk' : fieldTag(k, r[k]);
+      const t = (r.alt[k] || bad.includes(k) || (k === 'registry' && r[k] && !regSure(r))) ? 'chk' : fieldTag(k, r[k]);
       setTag(k, t, r.alt[k]);
     });
     applyToSticker();
     const found = KEYS.filter(k => r[k]).length;
-    setStatus(found === 4 ? 'Done. Check the values against the image, then copy.' :
-      found ? 'Found ' + found + ' of 4. Fill the rest by tapping detected text below, or try Rotate / a clearer photo.' :
+    setStatus(found === 5 ? 'Done. Check the values against the image, then copy.' :
+      found ? 'Found ' + found + ' of 5. Fill the rest by tapping detected text below, or try Rotate / a clearer photo.' :
       'Could not find the fields. Try Rotate, a clearer photo, or tap detected text below.', false);
     renderChips(r.segments);
   } catch (e) {
