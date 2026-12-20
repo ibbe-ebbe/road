@@ -97,7 +97,7 @@
     <div class="field"><label for="f_registry"><span>Registry Number</span><span class="tag" id="tag_registry"></span></label><div class="row"><input id="f_registry" spellcheck="false" autocomplete="off" autocapitalize="characters"><button data-copy="f_registry">Copy</button></div></div>
   </div>
   <div class="btns"><button class="primary" id="copyAll">Copy all</button></div>
-  <div class="note">Model, Chassis, Engine, Capacity and Registry Number fill the sticker automatically and update as you edit them. Capacity goes on the sticker rounded to 2 decimals (124.900 becomes 125.00). "check" means compare with the image.</div>
+  <div class="note">Model, Chassis, Engine, Capacity and Registry Number fill the sticker automatically and update as you edit them. "check" means compare with the image.</div>
   <details id="chipCard" style="display:none"><summary>Detected text (tap a piece to put it in the field you last selected)</summary><div id="chips"></div></details>
 </details>
 </div>
@@ -248,7 +248,7 @@ function buildSegments(words) {
 
 // text cleaning
 function cleanText(s) { return s.toUpperCase().replace(/[^A-Z0-9 \-\/.]/g, '').replace(/\s+/g, ' ').trim(); }
-function cleanModel(s) { return cleanText(s).replace(/^[ \-]+|[ \-]+$/g, ''); }
+function cleanModel(s) { return cleanText(s).replace(/^[ \-]+|[ \-]+$/g, '').replace(/WAVE\s*125[85S]$/, 'WAVE 125S'); }
 function cleanCode(s) {
   s = s.toUpperCase().replace(/[^A-Z0-9\-]/g, '').replace(/^-+|-+$/g, '');
   if (!s.includes('-') && /^[A-Z0-9]{17}$/.test(s)) {
@@ -371,7 +371,7 @@ const $ = id => document.getElementById(id);
 const KEYS = ['model', 'chassis', 'engine', 'capacity', 'registry'];
 const STICKER = { model: 't_d1', chassis: 't_d2', engine: 't_d3', capacity: 't_d4', registry: 't_H' };
 function applyToSticker() {
-  for (const k in STICKER) { let v = $('f_' + k).value.trim(); if (k === 'capacity' && /^\d+(\.\d+)?$/.test(v)) v = Math.round(parseFloat(v)).toFixed(2); const t = document.getElementById(STICKER[k]); if (v && t) t.textContent = v; }
+  for (const k in STICKER) { let v = $('f_' + k).value.trim(); const t = document.getElementById(STICKER[k]); if (v && t) t.textContent = v; }
 }
 let img = null, rot = 0, busy = false, worker = null, lastKey = 'model';
 
